@@ -1,0 +1,100 @@
+name: KTC Patch Release
+
+on:
+  push:
+    tags:
+      - 'v*-ktc*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag name (e.g. v1.6.0-ktc.1)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build Il2CppInterop modules (Release)
+        run: |
+          dotnet build Il2CppInterop.Common/Il2CppInterop.Common.csproj -c Release
+          dotnet build Il2CppInterop.Generator/Il2CppInterop.Generator.csproj -c Release -f netstandard2.1
+          dotnet publish Il2CppInterop.Runtime/Il2CppInterop.Runtime.csproj -c Release -f net6.0 -o publish_runtime
+          dotnet build Il2CppInterop.HarmonySupport/Il2CppInterop.HarmonySupport.csproj -c Release -f net6.0
+
+      - name: Stage BepInEx core modules
+        run: |
+          mkdir -p dist
+          cp bin/Il2CppInterop.Common/netstandard2.0/Il2CppInterop.Common.dll dist/
+          cp bin/Il2CppInterop.Generator/netstandard2.1/Il2CppInterop.Generator.dll dist/
+          cp publish_runtime/Il2CppInterop.Runtime.dll dist/
+          cp publish_runtime/TerraFX.Interop.Windows.dll dist/
+          cp bin/Il2CppInterop.HarmonySupport/net6.0/Il2CppInterop.HarmonySupport.dll dist/
+          ls -lh dist/
+
+      - name: Package release archive
+        id: pkg
+        run: |
+          ZIP_NAME="Il2CppInterop-net6.0-asmresolver-6.0.1.zip"
+          (cd dist && zip -r "../${ZIP_NAME}" .)
+          SHA256=$(sha256sum "${ZIP_NAME}" | awk '{print $1}')
+          echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+
+          TAG_NAME="${{ github.ref_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag_name }}" ]; then
+            TAG_NAME="${{ inputs.tag_name }}"
+          fi
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Create Release notes
+        run: |
+          COMMIT_SHA=$(git rev-parse --short HEAD)
+          cat > release-notes.md <<EOF
+          ## Il2CppInterop KTC Patch Release (${{ steps.pkg.outputs.tag_name }})
+
+          - **Base Commit**: \`${COMMIT_SHA}\` (synced with \`BepInEx/Il2CppInterop\` \`master\`, v1.6.0+)
+          - **AsmResolver**: \`6.0.1\`
+          - **Included Modules**:
+            - \`Il2CppInterop.Common.dll\` (netstandard2.0)
+            - \`Il2CppInterop.Generator.dll\` (netstandard2.1)
+            - \`Il2CppInterop.Runtime.dll\` (net6.0)
+            - \`Il2CppInterop.HarmonySupport.dll\` (net6.0)
+            - \`TerraFX.Interop.Windows.dll\` (10.0.22621.2, runtime dependency)
+
+          ### Patch Highlights
+          - \`GenericMethod::GetMethod\` signature patterns for Unity 2020.3.46f1c1 (x64) and 6000.0.61f1 (x64)
+          - Extended xref fallback for Unity 2020 builds
+          - Binary compatibility shim on \`RuntimeConfiguration.UnityVersion\` (\`System.Version\` -> \`AssetRipper.Primitives.UnityVersion\`) for BepInEx 6 BE (#793)
+          - Includes upstream Unity 6000.3+ fixes (struct layouts, \`Class::GetDefaultFieldValue\`, protected memory scan safety)
+
+          ### Checksum (SHA256)
+          \`${{ steps.pkg.outputs.sha256 }}\`  \`${{ steps.pkg.outputs.zip_name }}\`
+          EOF
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag_name != '')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.pkg.outputs.tag_name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.pkg.outputs.zip_name }}" --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" "${{ steps.pkg.outputs.zip_name }}" \
+              --title "Il2CppInterop ${TAG} (AsmResolver 6.0.1)" \
+              --notes-file release-notes.md \
+              --target "${{ github.sha }}"
+          fi

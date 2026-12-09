@@ -1,4 +1,5 @@
-﻿using AssetRipper.Primitives;
+﻿using System;
+using AssetRipper.Primitives;
 using Il2CppInterop.Common.Host;
 using Il2CppInterop.Common.XrefScans;
 using Il2CppInterop.Runtime.Injection;
@@ -9,8 +10,11 @@ namespace Il2CppInterop.Runtime.Startup;
 
 public record RuntimeConfiguration
 {
-    /// <summary>The full Unity version, including its release type and number.</summary>
-    public UnityVersion UnityVersion { get; init; }
+    /// <summary>
+    /// Kept as <see cref="Version"/> for binary compatibility with BepInEx 6 BE (#793).
+    /// Converted to <see cref="AssetRipper.Primitives.UnityVersion"/> internally.
+    /// </summary>
+    public Version UnityVersion { get; init; }
     public IDetourProvider DetourProvider { get; init; }
 }
 
@@ -28,9 +32,19 @@ public sealed class Il2CppInteropRuntime : BaseHost
 
     public static Il2CppInteropRuntime Create(RuntimeConfiguration configuration)
     {
+        var v = configuration.UnityVersion;
+        var unityVersion = v != null
+            ? new UnityVersion(
+                (ushort)v.Major,
+                (ushort)(v.Minor >= 0 ? v.Minor : 0),
+                (ushort)(v.Build >= 0 ? v.Build : 0),
+                UnityVersionType.Final,
+                0)
+            : default;
+
         var res = new Il2CppInteropRuntime
         {
-            UnityVersion = configuration.UnityVersion,
+            UnityVersion = unityVersion,
             DetourProvider = configuration.DetourProvider
         };
         SetInstance(res);
