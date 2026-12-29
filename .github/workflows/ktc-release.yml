@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag name (e.g. v1.6.0-ktc.1)'
+        description: 'Release tag name (e.g. v1.6.0-ktc.2)'
         required: false
         type: string
 
@@ -76,7 +76,7 @@ jobs:
           ### Patch Highlights
           - \`GenericMethod::GetMethod\` signature patterns for Unity 2020.3.46f1c1 (x64) and 6000.0.61f1 (x64)
           - Extended xref fallback for Unity 2020 builds
-          - Binary compatibility shim on \`RuntimeConfiguration.UnityVersion\` (\`System.Version\` -> \`AssetRipper.Primitives.UnityVersion\`) for BepInEx 6 BE (#793)
+          - Native \`AssetRipper.Primitives.UnityVersion\` ABI on \`RuntimeConfiguration.UnityVersion\` for BepInEx 6 BE (#794+)
           - Includes upstream Unity 6000.3+ fixes (struct layouts, \`Class::GetDefaultFieldValue\`, protected memory scan safety)
 
           ### Checksum (SHA256)
